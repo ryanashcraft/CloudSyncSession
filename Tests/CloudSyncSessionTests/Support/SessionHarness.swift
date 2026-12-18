@@ -212,7 +212,9 @@ final class SessionHarness {
                 continue
             }
 
-            deliverPendingOutput()
+            guard deliverPendingOutput(until: deadline) else {
+                break
+            }
 
             // An observer may have queued more work while it was being told about the last of it.
             if isQuiet {
@@ -372,11 +374,18 @@ final class SessionHarness {
         session.isIdle && handler.isIdle
     }
 
-    /// Returns once the harness has recorded every event the session has announced so far.
-    private func deliverPendingOutput() {
+    /// Returns true once the harness has recorded every event the session has announced so far,
+    /// or false if that has not happened by `deadline`.
+    private func deliverPendingOutput(until deadline: Date) -> Bool {
         while recordedEventCount < session.announcedEventCount - announcedBeforeSubscribing {
+            guard Date() < deadline else {
+                return false
+            }
+
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
         }
+
+        return true
     }
 }
 

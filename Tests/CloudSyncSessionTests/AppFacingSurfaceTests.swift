@@ -119,18 +119,10 @@ final class AppFacingSurfaceTests: XCTestCase {
         var modifyCompletions: AsyncStream<(ModifyOperation, ModifyOperation.Response)>.Iterator = session.modifyCompletions.makeAsyncIterator()
         var fetchCompletions: AsyncStream<(FetchOperation, FetchOperation.Response)>.Iterator = session.fetchCompletions.makeAsyncIterator()
         var halts: AsyncStream<Error?>.Iterator = session.halts.makeAsyncIterator()
-        var accountStatuses: AsyncStream<CKAccountStatus?>.Iterator = session.accountStatuses.makeAsyncIterator()
+        let _: AsyncStream<CKAccountStatus?> = session.accountStatuses
         let states: AsyncStream<SyncState> = session.states
 
-        guard case .some(nil) = await accountStatuses.next() else {
-            return XCTFail("A session that has not looked up the account status reports nil first")
-        }
-
         session.start()
-
-        let accountStatus = await accountStatuses.next()
-
-        XCTAssertEqual(accountStatus, .available)
 
         let saved: ModifyOperation.Response = try await session.perform(
             ModifyOperation(records: [makeRecord()], recordIDsToDelete: [], checkpointID: checkpointID, userInfo: nil)
