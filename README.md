@@ -64,35 +64,44 @@ static func resolveExpiredChangeToken() -> CKServerChangeToken? {
 
 2. Listen for changes.
 
+A stream gets only what happens after it is made, so make these before calling `start()`.
+
 ```swift
 // Listen for fetch work that has been completed
-cloudSyncSession.fetchWorkCompletedSubject
-    .map { _, response in
-        (response.changeToken, response.changedRecords, response.deletedRecordIDs)
-    }
-    .sink { changeToken, ckRecords, recordIDsToDelete in
+let fetchCompletions = cloudSyncSession.fetchCompletions
+
+Task {
+    for await (_, response) in fetchCompletions {
+        let ckRecords = response.changedRecords
+        let recordIDsToDelete = response.deletedRecordIDs
+
         // Process new and deleted records
 
-        if let changeToken = changeToken {
-            var newChangeTokenData: Data? = try NSKeyedArchiver.archivedData(
-                withRootObject: changeToken as Any,
+        if let changeToken = response.changeToken {
+            let newChangeTokenData = try? NSKeyedArchiver.archivedData(
+                withRootObject: changeToken,
                 requiringSecureCoding: true
             )
 
             // Save change token data to disk
         }
     }
+}
 ```
 
 ```swift
 // Listen for modification work that has been completed
-cloudSyncSession.modifyWorkCompletedSubject
-    .map { _, response in
-        (response.changedRecords, response.deletedRecordIDs, userInfo)
+let modifyCompletions = cloudSyncSession.modifyCompletions
+
+Task {
+    for await (operation, response) in modifyCompletions {
+        let userInfo = operation.userInfo
+        let ckRecords = response.savedRecords
+        let recordIDsToDelete = response.deletedRecordIDs
+
+        // Process saved and deleted records
     }
-    .sink { ckRecords, recordIDsToDelete, userInfo in
-        // Process new and deleted records
-    }
+}
 ```
 
 3. Start the session.
@@ -147,26 +156,32 @@ func application(_: UIApplication, didReceiveRemoteNotification userInfo: [AnyHa
 
 7. Observe changes and errors for user-facing diagnostics.
 
+Streams deliver on no particular thread. Read them in a `@MainActor` task to update UI.
+
 ```swift
-cloudSyncSession.haltedSubject
-    .sink { error in
-        // Update UI based on most recent error
+Task { @MainActor in
+    for await error in cloudSyncSession.halts {
+        // Update UI based on most recent error, or nil when the session is not halted
     }
+}
 
-cloudSyncSession.accountStatusSubject
-    .sink { accountStatus in
-        // Update UI with new account status
+Task { @MainActor in
+    for await accountStatus in cloudSyncSession.accountStatuses {
+        // Update UI with new account status, or nil while the session does not know it
     }
+}
 
-cloudSyncSession.statePublisher
-    .sink { state in
+Task { @MainActor in
+    for await state in cloudSyncSession.states {
         // Update UI with new sync state
     }
+}
 
-cloudSyncSession.eventsPublisher
-    .sink { [weak self] event in
+Task { @MainActor in
+    for await event in cloudSyncSession.events {
         // Update UI with most recent event
     }
+}
 ```
 
 8. Stop the session before destructive work.
@@ -182,15 +197,14 @@ cloudSyncSession.reset()
 
 If the account status changes while the app is running, tell the session with `cloudSyncSession.accountStatusChanged(_:)`.
 
-## Async Streams and perform
-
-Everything the Combine subjects report is also available without Combine.
+## Streams and perform
 
 Each of these makes a new stream every time it is read, and every stream gets every element:
 
 - `events`: every event from the moment the stream is made. Nothing is replayed.
 - `fetchCompletions` and `modifyCompletions`: every fetch page and every modify request that completes after the stream is made.
 - `halts`: the error the session is halted on, or nil while it is not. The first element is the current value.
+- `accountStatuses`: the account status the session knows, or nil while it does not know one, as after `reset()`. The first element is the current value.
 - `states`: the session's state. The first element is the current state. Only the newest unread state is kept, so a slow reader skips states and never falls behind.
 
 ```swift
@@ -231,6 +245,28 @@ What `perform` promises:
 - Cancelling the calling task throws `CancellationError`. A request the server already has is left to finish and is reported on the streams.
 - A session that is still starting is not an error. The call waits.
 
+## Migrating from 0.4
+
+The session no longer uses Combine. Each subject has a stream in its place:
+
+| Removed | Use instead |
+| --- | --- |
+| `statePublisher` | `states` |
+| `eventsPublisher` | `events` |
+| `fetchWorkCompletedSubject` | `fetchCompletions` |
+| `modifyWorkCompletedSubject` | `modifyCompletions` |
+| `haltedSubject` | `halts` |
+| `haltedSubject.value` | `state.isHalted`, or the first element of `halts` |
+| `accountStatusSubject` | `accountStatuses` |
+
+What behaves differently:
+
+- Streams deliver on no particular thread. The subjects for completions, halts and the account status delivered on the main queue.
+- `events` does not replay the last event, as `eventsPublisher` did.
+- `halts` and `accountStatuses` send nil after `reset()`. The subjects kept the value from before the reset.
+- `states` keeps only the newest state that has not been read.
+- What a stream has not read yet is buffered, so keep a stream only while something reads it.
+
 ## Installation
 
 To use CloudSyncSession with Swift Package Manager, add a dependency to https://github.com/ryanashcraft/CloudSyncSession
@@ -243,18 +279,18 @@ The package has two layers.
 
 `CloudSyncSession` is that engine plus CloudKit. It defines `CloudKitBackend`, whose setup steps are the zone and the subscription, and gives the core the two things only a backend knows: how to carry out a piece of work (`OperationHandler`, implemented by `CloudKitOperationHandler`) and what to do about each error the server can report (`FailureResolver`). The names an app uses, such as `SyncState`, `SyncEvent`, `FetchOperation` and `ModifyOperation`, are the core's types with CloudKit filled in. A library for another server can be built on the core in the same way.
 
-The session keeps queues of work: setup (for CloudKit, creating the zone and the subscription), modify, and fetch. They live in `SyncState`, which is also the snapshot published on `statePublisher`. Calls such as `modify(_:)`, `fetch(_:)`, `start()` and `stop()` change that state in one step, on the caller's thread, under a lock.
+The session keeps queues of work: setup (for CloudKit, creating the zone and the subscription), modify, and fetch. They live in `SyncState`, which is also the snapshot reported on `states`. Calls such as `modify(_:)`, `fetch(_:)`, `start()` and `stop()` change that state in one step, on the caller's thread, under a lock.
 
 A single task, the run loop, does the work. It takes the piece of work at the head of the queue, hands it to the operation handler, waits for the result, updates the queue for that result, and only then looks at the queue again. Nothing else in the library starts work, so one operation is in progress at a time and the order is the order of the queue.
 
 What the run loop does with a result:
 
-- Success: the work leaves the queue and is reported on `fetchWorkCompletedSubject` or `modifyWorkCompletedSubject`. A fetch with more to come puts its next page first in line.
+- Success: the work leaves the queue and is reported on `fetchCompletions` or `modifyCompletions`. A fetch with more to come puts its next page first in line.
 - A failure worth retrying (network, rate limiting, an expired change token): the loop waits, then sends the work again. Waits grow with each retry, and after five retries the session halts.
 - A conflict: the app's conflict resolver runs and the batch is sent again with the resolved records.
 - A request the server rejects as too large: it is sent again as two halves.
 - A missing zone: the zone is created again, then the work is sent again.
-- Anything else: the session halts and reports the error on `haltedSubject`. The work stays queued for the next `start()`.
+- Anything else: the session halts and reports the error on `halts`. The work stays queued for the next `start()`.
 
 In every case that sends work again, the replacement goes where the failed work was, ahead of everything queued after it.
 
@@ -269,7 +305,7 @@ The decisions are made by small pieces that do not touch the session, each of wh
 
 `CloudKitOperationHandler` spaces its requests with a `Throttle`. After each fetch or modify it tells the throttle whether CloudKit reported load, and it holds the next request back until that gap has passed since the last one finished. The first request is sent at once. The session's own wait before a retry runs over the same stretch of time, so the two do not add up.
 
-`eventsPublisher` announces each step (`doWork`, `workSuccess`, `workFailure`, `retry`, `halt`, and so on) once, for diagnostics. Events describe what happened; they do not drive the session.
+`events` announces each step (`doWork`, `workSuccess`, `workFailure`, `retry`, `halt`, and so on) once, for diagnostics. Events describe what happened; they do not drive the session.
 
 `stop()` halts the session: no further work is sent, a wait before work or before a retry ends at once, and an operation that is with the operation handler is cancelled. `CloudKitOperationHandler` drops a cancelled request it has not sent yet and lets one that is already with CloudKit finish, because CloudKit cannot recall a request once it is sent. If the operation succeeds, that is reported. Otherwise its work stays queued for the next `start()`. `stopAndWait()` does the same and returns only when the cancelled operation has wound down, after which nothing the session sent can still reach the server. `reset()` cancels in the same way, discards the queues, and ignores the result of the operation that was in progress.
 
@@ -288,10 +324,11 @@ Two suites describe the session purely from the outside, through `SessionHarness
 
 `AppFacingSurfaceTests` uses the library through `import CloudSyncSession` alone, the way an app does. It exists to stop building if a name an app depends on moves or changes shape.
 
-The remaining suites test the pieces on their own. The first two are in `Tests/SyncSessionCoreTests` and run against a small backend with nothing behind it, so they do not involve CloudKit at all:
+The remaining suites test the pieces on their own. The first three are in `Tests/SyncSessionCoreTests` and run against a small backend with nothing behind it, so they do not involve CloudKit at all:
 
-- `SyncStateTests`: which work is chosen next, how the queues change for each outcome, and the retry policy.
-- `SyncWorkTests`: how modify operations are split.
+- `SessionStateTests`: which work is chosen next, how the queues change for each outcome, and the retry policy.
+- `SessionWorkTests`: how modify operations are split.
+- `SessionStreamsTests`, `SessionPerformTests` and `SessionPerformInterruptionTests`: the streams and `perform`.
 - `CloudKitSupportTests`: helpers that sit between the session and CloudKit.
 - `SessionStateConcurrencyTests`: reading the state from several threads.
 
