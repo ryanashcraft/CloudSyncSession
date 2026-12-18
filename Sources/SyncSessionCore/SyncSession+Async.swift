@@ -58,6 +58,16 @@ public extension SyncSession {
         }
     }
 
+    /// The account status the session knows, or nil while it does not know one. The first element
+    /// is the current value. After it comes every status the session is told, in order, and nil
+    /// when `reset()` makes it forget the status.
+    var accountStatuses: AsyncStream<Backend.AccountStatus?> {
+        makeStream { observers, id, continuation, _ in
+            observers.accountStatuses[id] = continuation
+            continuation.yield(observers.currentAccountStatus)
+        }
+    }
+
     /// The session's state. The first element is the current state. After it come changes, but
     /// only the newest one that has not been read is kept, so a slow reader skips states and
     /// never falls behind. Use `events` to see every step.
