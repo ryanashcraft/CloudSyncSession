@@ -41,8 +41,8 @@ final class SessionPerformInterruptionTests: XCTestCase {
         test.session.modify(blocker)
         await test.nextRequest()
 
-        let performing = Task {
-            try await test.session.perform(operation)
+        let performing = Task { [session = test.session] in
+            try await session.perform(operation)
         }
 
         await test.waitForPerformToQueue()
@@ -62,14 +62,14 @@ final class SessionPerformInterruptionTests: XCTestCase {
 
         test.startRunning()
 
-        let modifying = Task {
-            try await test.session.perform(makeModify())
+        let modifying = Task { [session = test.session] in
+            try await session.perform(makeModify())
         }
 
         await test.nextRequest()
 
-        let fetching = Task {
-            try await test.session.perform(FetchOperation(changeToken: 1))
+        let fetching = Task { [session = test.session] in
+            try await session.perform(FetchOperation(changeToken: 1))
         }
 
         await test.waitForEvent { event in
@@ -154,14 +154,14 @@ final class SessionPerformInterruptionTests: XCTestCase {
         test.session.modify(makeModify())
         await test.nextRequest()
 
-        let modifying = Task {
-            try await test.session.perform(makeModify())
+        let modifying = Task { [session = test.session] in
+            try await session.perform(makeModify())
         }
 
         await test.waitForPerformToQueue()
 
-        let fetching = Task {
-            try await test.session.perform(FetchOperation(changeToken: 1))
+        let fetching = Task { [session = test.session] in
+            try await session.perform(FetchOperation(changeToken: 1))
         }
 
         await test.waitForPerformToQueue()
@@ -181,8 +181,8 @@ final class SessionPerformInterruptionTests: XCTestCase {
         _ = await test.hold()
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(makeModify())
+        let performing = Task { [session = test.session] in
+            try await session.perform(makeModify())
         }
 
         await test.nextRequest()
@@ -200,8 +200,8 @@ final class SessionPerformInterruptionTests: XCTestCase {
         _ = await test.hold()
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(FetchOperation(changeToken: 1))
+        let performing = Task { [session = test.session] in
+            try await session.perform(FetchOperation(changeToken: 1))
         }
 
         await test.nextRequest()
@@ -219,8 +219,8 @@ final class SessionPerformInterruptionTests: XCTestCase {
 
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(makeModify(saves: 2))
+        let performing = Task { [session = test.session] in
+            try await session.perform(makeModify(saves: 2))
         }
 
         await test.nextRequest()
@@ -240,8 +240,8 @@ final class SessionPerformInterruptionTests: XCTestCase {
 
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(makeModify(saves: TestBackend.maxItemsPerModify + 1))
+        let performing = Task { [session = test.session] in
+            try await session.perform(makeModify(saves: TestBackend.maxItemsPerModify + 1))
         }
 
         await test.nextRequest()
@@ -273,8 +273,8 @@ final class SessionPerformInterruptionTests: XCTestCase {
 
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(makeModify())
+        let performing = Task { [session = test.session] in
+            try await session.perform(makeModify())
         }
 
         await test.nextRequest()
@@ -293,14 +293,14 @@ final class SessionPerformInterruptionTests: XCTestCase {
     func testPerformQueuedThrowsOnReset() async {
         let test = TestSession()
 
-        let modifying = Task {
-            try await test.session.perform(makeModify())
+        let modifying = Task { [session = test.session] in
+            try await session.perform(makeModify())
         }
 
         await test.waitForPerformToQueue()
 
-        let fetching = Task {
-            try await test.session.perform(FetchOperation(changeToken: 1))
+        let fetching = Task { [session = test.session] in
+            try await session.perform(FetchOperation(changeToken: 1))
         }
 
         await test.waitForPerformToQueue()
@@ -319,8 +319,8 @@ final class SessionPerformInterruptionTests: XCTestCase {
 
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(makeModify())
+        let performing = Task { [session = test.session] in
+            try await session.perform(makeModify())
         }
 
         await test.nextRequest()
@@ -338,8 +338,8 @@ final class SessionPerformInterruptionTests: XCTestCase {
 
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(FetchOperation(changeToken: 1))
+        let performing = Task { [session = test.session] in
+            try await session.perform(FetchOperation(changeToken: 1))
         }
 
         await test.nextRequest()
@@ -358,8 +358,8 @@ final class SessionPerformInterruptionTests: XCTestCase {
         test.session.stop()
         test.session.reset()
 
-        let performing = Task {
-            try await test.session.perform(makeModify())
+        let performing = Task { [session = test.session] in
+            try await session.perform(makeModify())
         }
 
         await test.waitForPerformToQueue()
@@ -380,8 +380,8 @@ final class SessionPerformInterruptionTests: XCTestCase {
         _ = await test.hold()
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(makeModify(saves: 1))
+        let performing = Task { [session = test.session] in
+            try await session.perform(makeModify(saves: 1))
         }
 
         await test.nextRequest()

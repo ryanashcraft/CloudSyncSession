@@ -6,6 +6,7 @@ import XCTest
 ///
 /// These tests deliberately do not import the library. Everything goes through `SessionHarness`,
 /// so they describe behavior that must hold however the session is implemented.
+@MainActor
 final class SessionBehaviorTests: XCTestCase {
     // MARK: Startup
 

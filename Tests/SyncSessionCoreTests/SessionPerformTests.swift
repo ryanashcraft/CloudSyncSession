@@ -162,8 +162,8 @@ final class SessionPerformTests: XCTestCase {
         let test = TestSession()
         let operation = makeModify()
 
-        let performing = Task {
-            try await test.session.perform(operation)
+        let performing = Task { [session = test.session] in
+            try await session.perform(operation)
         }
 
         await test.waitForPerformToQueue()
@@ -180,8 +180,10 @@ final class SessionPerformTests: XCTestCase {
 
         test.startRunning()
 
-        async let first = test.session.perform(makeModify(saves: 1))
-        async let second = test.session.perform(makeModify(saves: 2))
+        let session = test.session
+
+        async let first = session.perform(makeModify(saves: 1))
+        async let second = session.perform(makeModify(saves: 2))
 
         let responses = try await [first, second]
 
@@ -194,8 +196,8 @@ final class SessionPerformTests: XCTestCase {
         let test = TestSession()
         let operation = makeModify()
 
-        let performing = Task {
-            try await test.session.perform(operation)
+        let performing = Task { [session = test.session] in
+            try await session.perform(operation)
         }
 
         await test.waitForPerformToQueue()
@@ -217,8 +219,8 @@ final class SessionPerformTests: XCTestCase {
 
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(operation)
+        let performing = Task { [session = test.session] in
+            try await session.perform(operation)
         }
 
         await test.nextRequest()
@@ -243,8 +245,8 @@ final class SessionPerformTests: XCTestCase {
 
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(operation)
+        let performing = Task { [session = test.session] in
+            try await session.perform(operation)
         }
 
         await test.nextRequest()
@@ -273,8 +275,8 @@ final class SessionPerformTests: XCTestCase {
         await test.reply(.fail(.retry))
         test.startRunning()
 
-        let performing = Task {
-            try await test.session.perform(makeModify(saves: 1))
+        let performing = Task { [session = test.session] in
+            try await session.perform(makeModify(saves: 1))
         }
 
         await test.nextRequest()
@@ -302,8 +304,8 @@ final class SessionPerformTests: XCTestCase {
         let test = TestSession()
         var completions = test.session.fetchCompletions.makeAsyncIterator()
 
-        let performing = Task {
-            try await test.session.perform(FetchOperation(changeToken: 7))
+        let performing = Task { [session = test.session] in
+            try await session.perform(FetchOperation(changeToken: 7))
         }
 
         await test.waitForPerformToQueue()
@@ -329,8 +331,8 @@ final class SessionPerformTests: XCTestCase {
         test.session.modify(makeModify())
         await test.nextRequest()
 
-        let performing = Task {
-            try await test.session.perform(FetchOperation(changeToken: 7))
+        let performing = Task { [session = test.session] in
+            try await session.perform(FetchOperation(changeToken: 7))
         }
 
         await test.waitForPerformToQueue()
@@ -347,8 +349,8 @@ final class SessionPerformTests: XCTestCase {
     func testAFetchThatFetchAlsoAskedForStillAnswersThePerform() async throws {
         let test = TestSession()
 
-        let performing = Task {
-            try await test.session.perform(FetchOperation(changeToken: 7))
+        let performing = Task { [session = test.session] in
+            try await session.perform(FetchOperation(changeToken: 7))
         }
 
         await test.waitForPerformToQueue()
@@ -366,12 +368,12 @@ final class SessionPerformTests: XCTestCase {
         let test = TestSession()
         let operation = makeModify()
 
-        let performing = Task {
+        let performing = Task { [session = test.session] in
             await Task.yield()
 
             withUnsafeCurrentTask { $0?.cancel() }
 
-            return try await test.session.perform(operation)
+            return try await session.perform(operation)
         }
 
         await assertThrows({ $0 is CancellationError }, "CancellationError") {
@@ -392,8 +394,8 @@ final class SessionPerformTests: XCTestCase {
             let gate = await test.hold()
             let operation = makeModify()
 
-            let performing = Task {
-                try await test.session.perform(operation)
+            let performing = Task { [session = test.session] in
+                try await session.perform(operation)
             }
 
             await test.nextRequest()

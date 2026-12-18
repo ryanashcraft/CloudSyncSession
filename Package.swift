@@ -31,8 +31,7 @@ let package = Package(
                 .product(name: "Logging", package: "swift-log"),
             ],
             swiftSettings: [
-                .swiftLanguageMode(.v5),
-                .enableUpcomingFeature("StrictConcurrency"),
+                .swiftLanguageMode(.v6),
             ]
         ),
         .target(
@@ -42,22 +41,21 @@ let package = Package(
                 .product(name: "Logging", package: "swift-log"),
             ],
             swiftSettings: [
-                .swiftLanguageMode(.v5),
-                .enableUpcomingFeature("StrictConcurrency"),
+                .swiftLanguageMode(.v6),
             ]
         ),
         .testTarget(
             name: "SyncSessionCoreTests",
             dependencies: ["SyncSessionCore"],
             swiftSettings: [
-                .swiftLanguageMode(.v5),
+                .swiftLanguageMode(.v6),
             ]
         ),
         .testTarget(
             name: "CloudSyncSessionTests",
             dependencies: ["CloudSyncSession", "SyncSessionCore"],
             swiftSettings: [
-                .swiftLanguageMode(.v5),
+                .swiftLanguageMode(.v6),
             ]
         ),
     ]

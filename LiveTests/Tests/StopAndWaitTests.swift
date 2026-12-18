@@ -1,6 +1,5 @@
 import CloudKit
 import CloudSyncSession
-import Combine
 import XCTest
 
 /// The sequence behind "Delete All Data": stop the session, delete the zone, and check that

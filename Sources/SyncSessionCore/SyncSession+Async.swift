@@ -133,7 +133,7 @@ public extension SyncSession {
 /// not an error. The call waits, as queued work does.
 ///
 /// Work a `perform` call completes is reported everywhere else as usual: on the completion
-/// streams, the Combine subjects and `events`.
+/// streams and `events`.
 public extension SyncSession {
     /// Queues a fetch and returns its page.
     ///
