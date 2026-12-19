@@ -6,7 +6,7 @@ import Foundation
 /// A value of this type has no lock of its own. The session keeps one and touches it only while
 /// holding the session's lock, which is also what puts stream elements in the order the changes
 /// were made.
-struct SessionObservers<Backend: SyncBackend> {
+struct SessionObservers<Backend: SessionBackend> {
     typealias FetchCompletion = (SessionFetchOperation<Backend>, SessionFetchOperation<Backend>.Response)
     typealias ModifyCompletion = (SessionModifyOperation<Backend>, SessionModifyOperation<Backend>.Response)
 

@@ -3,7 +3,7 @@ import Foundation
 
 /// A backend with nothing behind it, for testing the session's own rules. It has two setup steps,
 /// in the order CloudKit has them, so that the rules about setup have something to act on.
-enum TestBackend: SyncBackend {
+enum TestBackend: SessionBackend {
     struct Record: Equatable {
         let recordID: String
     }

@@ -2,7 +2,7 @@ import Foundation
 
 /// Something the session did or was asked to do, announced once on `events` for
 /// diagnostics. Events describe what happened; they do not drive the session.
-public enum SessionEvent<Backend: SyncBackend>: Sendable {
+public enum SessionEvent<Backend: SessionBackend>: Sendable {
     /// Indicates the session was started.
     case start
 

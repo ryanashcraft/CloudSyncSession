@@ -9,7 +9,7 @@ import Foundation
 /// The session itself is the same for every backend. What differs lives outside it: how an
 /// operation is carried out, and what to do about each error the server can report. A backend's
 /// library supplies those to `SyncSession`'s initializer.
-public protocol SyncBackend: Sendable {
+public protocol SessionBackend: Sendable {
     /// A record as the server stores it.
     associatedtype Record: Sendable
 
@@ -48,7 +48,7 @@ public protocol SyncBackend: Sendable {
     static func describe(_ step: SetupStep) -> String
 }
 
-public extension SyncBackend {
+public extension SessionBackend {
     static func describe(_ status: AccountStatus) -> String {
         String(describing: status)
     }
@@ -58,7 +58,7 @@ public extension SyncBackend {
     }
 }
 
-public extension SyncBackend where SetupStep == Never {
+public extension SessionBackend where SetupStep == Never {
     static var setupSteps: [Never] {
         []
     }

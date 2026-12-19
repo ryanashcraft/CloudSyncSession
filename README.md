@@ -247,7 +247,7 @@ What `perform` promises:
 
 ## Migrating from 0.4
 
-The session no longer uses Combine. Each subject has a stream in its place:
+The session no longer uses Combine: each subject has a stream in its place. The core's backend protocol also has a new name, to match `SessionState` and `SessionEvent`.
 
 | Removed | Use instead |
 | --- | --- |
@@ -258,6 +258,7 @@ The session no longer uses Combine. Each subject has a stream in its place:
 | `haltedSubject` | `halts` |
 | `haltedSubject.value` | `state.isHalted`, or the first element of `halts` |
 | `accountStatusSubject` | `accountStatuses` |
+| `SyncBackend` (the protocol a backend conforms to) | `SessionBackend` |
 
 What behaves differently:
 
@@ -275,7 +276,7 @@ To use CloudSyncSession with Swift Package Manager, add a dependency to https://
 
 The package has two layers.
 
-`SyncSessionCore` is the sync engine without a server: the queues, the run loop that works through them, retries, splitting, and what observers are told. Its `SyncSession` is generic over a `SyncBackend`, which names the types a server trades in (record, record ID, change token, account status) and lists what has to be set up on the server before records can be synced. Nothing in the core imports CloudKit.
+`SyncSessionCore` is the sync engine without a server: the queues, the run loop that works through them, retries, splitting, and what observers are told. Its `SyncSession` is generic over a `SessionBackend`, which names the types a server trades in (record, record ID, change token, account status) and lists what has to be set up on the server before records can be synced. Nothing in the core imports CloudKit.
 
 `CloudSyncSession` is that engine plus CloudKit. It defines `CloudKitBackend`, whose setup steps are the zone and the subscription, and gives the core the two things only a backend knows: how to carry out a piece of work (`OperationHandler`, implemented by `CloudKitOperationHandler`) and what to do about each error the server can report (`FailureResolver`). The names an app uses, such as `SyncState`, `SyncEvent`, `FetchOperation` and `ModifyOperation`, are the core's types with CloudKit filled in. A library for another server can be built on the core in the same way.
 
