@@ -1,15 +1,12 @@
 import CloudKit
 import CloudSyncSession
-import Combine
 import XCTest
 
 /// Uses the library the way an app does: through `import CloudSyncSession` alone, with no access
 /// to anything internal. Most of what this file checks, it checks by compiling. If a name an app
 /// depends on moves or changes shape, this file stops building.
 final class AppFacingSurfaceTests: XCTestCase {
-    private var cancellables = Set<AnyCancellable>()
-
-    func testSessionCanBeBuiltAndDrivenThroughItsPublicNames() {
+    func testSessionCanBeBuiltAndDrivenThroughItsPublicNames() async throws {
         let session = CloudSyncSession(
             operationHandler: SucceedingHandler(),
             zoneID: zoneID,
@@ -17,31 +14,24 @@ final class AppFacingSurfaceTests: XCTestCase {
             resolveConflict: { client, _ in client },
             resolveExpiredChangeToken: { nil }
         )
-        let saved = expectation(description: "modify completed")
-        let fetched = expectation(description: "fetch completed")
-
-        session.modifyWorkCompletedSubject
-            .first { [checkpointID] completed, _ in completed.checkpointID == checkpointID }
-            .sink { _, response in
-                XCTAssertEqual(response.savedRecords.count, 1)
-                XCTAssertEqual(response.deletedRecordIDs.count, 0)
-                saved.fulfill()
-            }
-            .store(in: &cancellables)
-
-        session.fetchWorkCompletedSubject
-            .sink { operation, response in
-                _ = operation.id
-                _ = (response.changeToken, response.changedRecords, response.deletedRecordIDs, response.hasMore)
-                fetched.fulfill()
-            }
-            .store(in: &cancellables)
+        let modifyCompletions = session.modifyCompletions
+        var fetchCompletions = session.fetchCompletions.makeAsyncIterator()
 
         session.start()
         session.modify(ModifyOperation(records: [makeRecord()], recordIDsToDelete: [], checkpointID: checkpointID, userInfo: nil))
         session.fetch(FetchOperation(changeToken: nil))
 
-        wait(for: [saved, fetched], timeout: 5)
+        let modifyCompletion = await modifyCompletions.first { [checkpointID] completed, _ in completed.checkpointID == checkpointID }
+        let saved = try XCTUnwrap(modifyCompletion).1
+
+        XCTAssertEqual(saved.savedRecords.count, 1)
+        XCTAssertEqual(saved.deletedRecordIDs.count, 0)
+
+        let fetchCompletion = await fetchCompletions.next()
+        let (fetchOperation, fetched) = try XCTUnwrap(fetchCompletion)
+
+        _ = fetchOperation.id
+        _ = (fetched.changeToken, fetched.changedRecords, fetched.deletedRecordIDs, fetched.hasMore)
 
         let state: SyncState = session.state
 
@@ -58,19 +48,12 @@ final class AppFacingSurfaceTests: XCTestCase {
 
         session.stop()
 
-        let halted = expectation(description: "halt reported")
+        var halts = session.halts.makeAsyncIterator()
+        let currentHalt = await halts.next()
+        let halt = try XCTUnwrap(currentHalt ?? nil)
 
-        session.haltedSubject
-            .compactMap { $0 }
-            .first()
-            .sink { error in
-                XCTAssertTrue(error is StopError)
-                XCTAssertEqual((error as? LocalizedError)?.errorDescription, "Stopped")
-                halted.fulfill()
-            }
-            .store(in: &cancellables)
-
-        wait(for: [halted], timeout: 5)
+        XCTAssertTrue(halt is StopError)
+        XCTAssertEqual((halt as? LocalizedError)?.errorDescription, "Stopped")
 
         session.reset()
     }
@@ -94,7 +77,7 @@ final class AppFacingSurfaceTests: XCTestCase {
         }
     }
 
-    /// Foodnoms reads the queued fetches and their change tokens by reflection, by these names.
+    /// Apps read the queued fetches and their change tokens by reflection, by these names.
     func testQueuedFetchesCanBeReadByReflection() {
         let session = CloudSyncSession(
             operationHandler: SucceedingHandler(),
@@ -110,21 +93,13 @@ final class AppFacingSurfaceTests: XCTestCase {
         XCTAssertTrue(operation.hasReflectedChangeToken)
     }
 
-    func testEventsAndHaltsAreCurrentValueSubjects() {
+    func testAnAppCanConformTheSessionToItsOwnProtocols() {
         let session = CloudSyncSession(
             operationHandler: SucceedingHandler(),
             zoneID: zoneID,
             resolveConflict: { _, _ in nil },
             resolveExpiredChangeToken: { nil }
         )
-
-        XCTAssertNil(session.eventsPublisher.value)
-        XCTAssertNil(session.haltedSubject.value)
-        XCTAssertNil(session.accountStatusSubject.value)
-
-        session.eventsPublisher.dropFirst().sink { _ in }.store(in: &cancellables)
-        session.statePublisher.map(\.hasWorkQueued).sink { _ in }.store(in: &cancellables)
-
         let registry = SessionRegistry()
 
         registry.register(session)
@@ -144,6 +119,7 @@ final class AppFacingSurfaceTests: XCTestCase {
         var modifyCompletions: AsyncStream<(ModifyOperation, ModifyOperation.Response)>.Iterator = session.modifyCompletions.makeAsyncIterator()
         var fetchCompletions: AsyncStream<(FetchOperation, FetchOperation.Response)>.Iterator = session.fetchCompletions.makeAsyncIterator()
         var halts: AsyncStream<Error?>.Iterator = session.halts.makeAsyncIterator()
+        let _: AsyncStream<CKAccountStatus?> = session.accountStatuses
         let states: AsyncStream<SyncState> = session.states
 
         session.start()
@@ -241,7 +217,7 @@ private final class SessionRegistry {
     }
 }
 
-extension StopError: @retroactive LocalizedError {
+extension StopError: LocalizedError {
     public var errorDescription: String? {
         "Stopped"
     }

@@ -1,6 +1,5 @@
 import CloudKit
 @testable import CloudSyncSession
-import Combine
 @testable import SyncSessionCore
 import XCTest
 
@@ -41,8 +40,9 @@ enum ConflictPolicy {
 /// The session's waits (the gap before work, the backoff before a retry) end at once unless a
 /// test holds them, so nothing here runs in real time.
 ///
-/// Use it from the main thread: `settle` spins the main run loop, which is also where the
-/// session delivers completions.
+/// Use it on the main actor. It reads the session's `events` stream there, so what the stream
+/// delivers is recorded while `settle` spins the main run loop.
+@MainActor
 final class SessionHarness {
     let handler = ScriptedOperationHandler()
 
@@ -54,11 +54,19 @@ final class SessionHarness {
     private(set) var savedServerCopyCount = 0
 
     private let session: CloudSyncSession
-    private var cancellables = Set<AnyCancellable>()
-    private let eventsLock = NSLock()
     private var observedEvents: [ObservedEvent] = []
     private var startupCallCount = 0
     private let pacing = ScriptedPacing()
+
+    /// Reads the session's events into `record(_:)`.
+    private var eventsTask: Task<Void, Never>?
+
+    /// Events the session announced before `eventsTask` subscribed, which the stream never delivers.
+    private var announcedBeforeSubscribing = 0
+    private var recordedEventCount = 0
+
+    /// The error of the last halt, until the next start.
+    private var lastHaltError: Error?
 
     init(conflictPolicy: ConflictPolicy = .clientWins) {
         session = CloudSyncSession(
@@ -79,40 +87,47 @@ final class SessionHarness {
             pacing: pacing.pacing
         )
 
+        // Subscribed before the account status below, so that its event is recorded too.
+        let events = session.events
+
+        announcedBeforeSubscribing = session.announcedEventCount
+
+        // Inherits the main actor. It captures neither the session nor the harness strongly, so
+        // it ends when the session is released.
+        eventsTask = Task { [weak self] in
+            for await event in events {
+                self?.record(event)
+            }
+        }
+
         // Stands in for an account status provider, which needs a real CKContainer.
         session.accountStatusChanged(.available)
+    }
 
-        session.modifyWorkCompletedSubject
-            .sink { [weak self] operation, response in
-                self?.completions.append(
-                    .modify(
-                        operation.tag,
-                        saved: response.savedRecords.count,
-                        deleted: response.deletedRecordIDs.count,
-                        checkpointed: operation.checkpointID != nil
-                    )
+    private func record(_ event: SyncEvent) {
+        recordedEventCount += 1
+        observedEvents.append(ObservedEvent(event))
+
+        switch event {
+        case let .workSuccess(.modify(operation), .modify(response)):
+            completions.append(
+                .modify(
+                    operation.tag,
+                    saved: response.savedRecords.count,
+                    deleted: response.deletedRecordIDs.count,
+                    checkpointed: operation.checkpointID != nil
                 )
-                self?.savedServerCopyCount += response.savedRecords.filter { $0[serverCopyMarkerKey] != nil }.count
-            }
-            .store(in: &cancellables)
-
-        session.fetchWorkCompletedSubject
-            .sink { [weak self] _, response in
-                self?.completions.append(.fetch(changed: response.changedRecords.count, hasMore: response.hasMore))
-            }
-            .store(in: &cancellables)
-
-        session.eventsPublisher
-            .sink { [weak self] event in
-                guard let self, let event else {
-                    return
-                }
-
-                self.eventsLock.lock()
-                self.observedEvents.append(ObservedEvent(event))
-                self.eventsLock.unlock()
-            }
-            .store(in: &cancellables)
+            )
+            savedServerCopyCount += response.savedRecords.filter { $0[serverCopyMarkerKey] != nil }.count
+        case let .workSuccess(.fetch, .fetch(response)):
+            completions.append(.fetch(changed: response.changedRecords.count, hasMore: response.hasMore))
+        case let .halt(error):
+            lastHaltError = error
+        case .start:
+            lastHaltError = nil
+        default:
+            break
+        }
     }
 
     // MARK: Driving the session
@@ -197,7 +212,9 @@ final class SessionHarness {
                 continue
             }
 
-            deliverPendingOutput()
+            guard deliverPendingOutput(until: deadline) else {
+                break
+            }
 
             // An observer may have queued more work while it was being told about the last of it.
             if isQuiet {
@@ -270,7 +287,7 @@ final class SessionHarness {
     /// Halts the session so nothing keeps running after the test. Registered by `makeHarness`.
     func shutDown() {
         session.stop()
-        cancellables.removeAll()
+        eventsTask?.cancel()
     }
 
     // MARK: Observing the session
@@ -295,15 +312,12 @@ final class SessionHarness {
 
     /// The CloudKit error code the session halted with, if it halted on a CloudKit error.
     var haltCode: CKError.Code? {
-        (session.haltedSubject.value as? CKError)?.code
+        session.state.isHalted ? (lastHaltError as? CKError)?.code : nil
     }
 
     /// How many times the session announced an event of this kind.
     func eventCount(_ kind: ObservedEvent) -> Int {
-        eventsLock.lock()
-        defer { eventsLock.unlock() }
-
-        return observedEvents.filter { $0 == kind }.count
+        observedEvents.filter { $0 == kind }.count
     }
 
     /// How long the session waited before each retry, in seconds and in order.
@@ -360,21 +374,18 @@ final class SessionHarness {
         session.isIdle && handler.isIdle
     }
 
-    /// Returns once observers have been told about everything the session has done so far.
-    private func deliverPendingOutput() {
-        session.flushOutput()
+    /// Returns true once the harness has recorded every event the session has announced so far,
+    /// or false if that has not happened by `deadline`.
+    private func deliverPendingOutput(until deadline: Date) -> Bool {
+        while recordedEventCount < session.announcedEventCount - announcedBeforeSubscribing {
+            guard Date() < deadline else {
+                return false
+            }
 
-        // Completions are delivered on the main queue. This block runs after the ones the flush
-        // queued there.
-        var isDelivered = false
-
-        DispatchQueue.main.async {
-            isDelivered = true
-        }
-
-        while !isDelivered {
             RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
         }
+
+        return true
     }
 }
 
@@ -427,10 +438,11 @@ private extension ObservedEvent {
 
 extension XCTestCase {
     /// Creates a harness that is shut down when the test finishes.
+    @MainActor
     func makeHarness(conflictPolicy: ConflictPolicy = .clientWins) -> SessionHarness {
         let harness = SessionHarness(conflictPolicy: conflictPolicy)
 
-        addTeardownBlock {
+        addTeardownBlock { @MainActor in
             harness.shutDown()
         }
 

@@ -36,6 +36,7 @@ struct SessionObservers<Backend: SyncBackend> {
     var modifyCompletions = [UUID: AsyncStream<ModifyCompletion>.Continuation]()
     var halts = [UUID: AsyncStream<Error?>.Continuation]()
     var states = [UUID: AsyncStream<SessionState<Backend>>.Continuation]()
+    var accountStatuses = [UUID: AsyncStream<Backend.AccountStatus?>.Continuation]()
 
     /// The waiting `perform` calls, by the ID their work carries.
     private(set) var waiters = [UUID: Waiter]()
@@ -43,6 +44,9 @@ struct SessionObservers<Backend: SyncBackend> {
     /// What the session is halted on, and what a `perform` throws because of it. Nil while the
     /// session is not halted.
     private(set) var currentHalt: (error: Error, interruption: SessionInterruption)?
+
+    /// The account status the session was last told, or nil while it does not know one.
+    private(set) var currentAccountStatus: Backend.AccountStatus?
 
     /// What it takes to wake the `perform` calls that have ended.
     ///
@@ -138,6 +142,12 @@ struct SessionObservers<Backend: SyncBackend> {
                 }
             case .start:
                 clearHalt()
+            case let .accountStatusChanged(status):
+                currentAccountStatus = status
+
+                for continuation in accountStatuses.values {
+                    continuation.yield(status)
+                }
             default:
                 break
             }
@@ -145,6 +155,7 @@ struct SessionObservers<Backend: SyncBackend> {
 
         if case .reset = interruption {
             clearHalt()
+            clearAccountStatus()
 
             for performID in waiters.keys {
                 failWaiter(performID: performID, with: SessionInterruption.reset)
@@ -170,7 +181,7 @@ struct SessionObservers<Backend: SyncBackend> {
     }
 
     var streamCount: Int {
-        events.count + fetchCompletions.count + modifyCompletions.count + halts.count + states.count
+        events.count + fetchCompletions.count + modifyCompletions.count + halts.count + states.count + accountStatuses.count
     }
 
     func finishStreams() {
@@ -179,6 +190,7 @@ struct SessionObservers<Backend: SyncBackend> {
         modifyCompletions.values.forEach { $0.finish() }
         halts.values.forEach { $0.finish() }
         states.values.forEach { $0.finish() }
+        accountStatuses.values.forEach { $0.finish() }
     }
 
     mutating func removeSubscriber(_ id: UUID) {
@@ -187,6 +199,7 @@ struct SessionObservers<Backend: SyncBackend> {
         modifyCompletions[id] = nil
         halts[id] = nil
         states[id] = nil
+        accountStatuses[id] = nil
     }
 
     private mutating func clearHalt() {
@@ -197,6 +210,18 @@ struct SessionObservers<Backend: SyncBackend> {
         currentHalt = nil
 
         for continuation in halts.values {
+            continuation.yield(nil)
+        }
+    }
+
+    private mutating func clearAccountStatus() {
+        guard currentAccountStatus != nil else {
+            return
+        }
+
+        currentAccountStatus = nil
+
+        for continuation in accountStatuses.values {
             continuation.yield(nil)
         }
     }

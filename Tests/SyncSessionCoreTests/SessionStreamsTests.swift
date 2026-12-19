@@ -154,6 +154,32 @@ final class SessionStreamsTests: XCTestCase {
         XCTAssertTrue((next ?? nil) is TestBackend.StopError, "The start should have sent nothing, so the stop comes next")
     }
 
+    // MARK: accountStatuses
+
+    func testAccountStatusesStartWithNilAndFollowEveryStatusAndReset() async {
+        let test = TestSession()
+        var statuses = test.session.accountStatuses.makeAsyncIterator()
+
+        guard case .some(nil) = await statuses.next() else {
+            return XCTFail("Expected nil first: the session has not been told a status")
+        }
+
+        test.session.accountStatusChanged(.available)
+        test.session.accountStatusChanged(.unavailable)
+
+        let available = await statuses.next()
+        let unavailable = await statuses.next()
+
+        XCTAssertEqual(available, .available)
+        XCTAssertEqual(unavailable, .unavailable)
+
+        test.session.reset()
+
+        guard case .some(nil) = await statuses.next() else {
+            return XCTFail("Expected nil after reset() made the session forget the status")
+        }
+    }
+
     // MARK: states
 
     func testStatesStartWithTheCurrentStateAndKeepOnlyTheNewestUnreadOne() async {
@@ -204,6 +230,7 @@ final class SessionStreamsTests: XCTestCase {
         let halts = test!.session.halts
         let fetchCompletions = test!.session.fetchCompletions
         let modifyCompletions = test!.session.modifyCompletions
+        let accountStatuses = test!.session.accountStatuses
 
         test = nil
 
@@ -212,6 +239,7 @@ final class SessionStreamsTests: XCTestCase {
         for await _ in halts {}
         for await _ in fetchCompletions {}
         for await _ in modifyCompletions {}
+        for await _ in accountStatuses {}
     }
 
     func testAStreamThatIsDroppedIsForgotten() async {

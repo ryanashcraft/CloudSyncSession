@@ -1,6 +1,5 @@
 import CloudKit
 @testable import CloudSyncSession
-import Combine
 @testable import SyncSessionCore
 import XCTest
 
@@ -22,7 +21,6 @@ final class SessionStateConcurrencyTests: XCTestCase {
     /// Readers on other queues must tolerate a subscriber arriving concurrently.
     func testConcurrentReadsWhileSubscribing() {
         let session = makeSession()
-        var tasks = Set<AnyCancellable>()
         let readerQueue = DispatchQueue(label: "reader", attributes: .concurrent)
         let reads = expectation(description: "reads")
         reads.expectedFulfillmentCount = 64
@@ -34,34 +32,12 @@ final class SessionStateConcurrencyTests: XCTestCase {
             }
         }
 
-        session.statePublisher
-            .sink { _ in }
-            .store(in: &tasks)
+        let states = session.states
 
         session.accountStatusChanged(.available)
 
-        wait(for: [reads], timeout: 5)
-    }
-
-    func testStatePublisherEmitsCurrentValueOnSubscribe() {
-        let session = makeSession()
-        var tasks = Set<AnyCancellable>()
-        let received = expectation(description: "current value")
-
-        session.accountStatusChanged(.available)
-
-        // The session hands changes to observers from its own queue. Wait for that, so the value
-        // below can only come from subscribing and not from the change being delivered.
-        session.flushOutput()
-
-        session.statePublisher
-            .sink { state in
-                if state.hasGoodAccountStatus == true {
-                    received.fulfill()
-                }
-            }
-            .store(in: &tasks)
-
-        wait(for: [received], timeout: 1)
+        withExtendedLifetime(states) {
+            wait(for: [reads], timeout: 5)
+        }
     }
 }

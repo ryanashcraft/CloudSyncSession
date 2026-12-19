@@ -67,7 +67,9 @@ struct ModifyRequest {
 ///
 /// A reply is chosen when its request arrives and given after a suspension, so the session never
 /// gets its answer on the spot.
-final class ScriptedOperationHandler: OperationHandler {
+///
+/// Every mutable property is guarded by `lock`, which is what makes it safe to share.
+final class ScriptedOperationHandler: OperationHandler, @unchecked Sendable {
     private let lock = NSLock()
 
     private var recordedCalls: [HandlerCall] = []

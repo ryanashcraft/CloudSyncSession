@@ -10,6 +10,7 @@ import XCTest
 ///   kept together;
 /// - the handler never has more than one request outstanding;
 /// - the session does not halt.
+@MainActor
 final class SessionQueueInvariantTests: XCTestCase {
     func testInvariantsHoldWithoutFaults() {
         for seed: UInt64 in 1 ... 20 {

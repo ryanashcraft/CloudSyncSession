@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 
 /// An object that manages a long-lived series of syncing operations against one backend.
@@ -42,33 +41,13 @@ open class SyncSession<Backend: SyncBackend>: @unchecked Sendable {
         return lockedState
     }
 
-    /// A Combine publisher that publishes the state, starting with the current value.
-    public var statePublisher: AnyPublisher<State, Never> {
-        stateSubject.eraseToAnyPublisher()
-    }
-
-    /// A Combine subject that publishes the most recent event.
-    public let eventsPublisher = CurrentValueSubject<Event?, Never>(nil)
-
-    /// A Combine subject that publishes fetch work that has completed.
-    public let fetchWorkCompletedSubject = PassthroughSubject<(SessionFetchOperation<Backend>, SessionFetchOperation<Backend>.Response), Never>()
-
-    /// A Combine subject that publishes modify work that has completed.
-    public let modifyWorkCompletedSubject = PassthroughSubject<(SessionModifyOperation<Backend>, SessionModifyOperation<Backend>.Response), Never>()
-
-    /// A Combine subject that signals when the session has halted due to an error.
-    public let haltedSubject = CurrentValueSubject<Error?, Never>(nil)
-
-    /// A Combine subject that publishes the latest account status.
-    public let accountStatusSubject = CurrentValueSubject<Backend.AccountStatus?, Never>(nil)
-
     let performWork: Perform
     let resolveFailure: ResolveFailure
     let accountStatusProvider: AccountStatusProvider?
     let pacing: Pacing
 
-    /// Guards `lockedState`, `runLoopTask`, `cancelCurrentStep`, `workInFlight`, `observers`, and
-    /// `isLookingUpAccountStatus`.
+    /// Guards `lockedState`, `runLoopTask`, `cancelCurrentStep`, `workInFlight`, `observers`,
+    /// `isLookingUpAccountStatus`, and `lockedAnnouncedEventCount`.
     let lock = NSLock()
     var lockedState = State()
     var runLoopTask: Task<Void, Never>?
@@ -85,10 +64,10 @@ open class SyncSession<Backend: SyncBackend>: @unchecked Sendable {
 
     private var isLookingUpAccountStatus = false
 
-    private let stateSubject = CurrentValueSubject<State, Never>(State())
+    private var lockedAnnouncedEventCount = 0
 
-    /// Delivers events and state to observers in the order the changes were made, without holding the lock.
-    private let outputQueue = DispatchQueue(label: "SyncSession.Output", qos: .userInitiated)
+    /// Logs events in the order the changes were made, without holding the lock.
+    private let logQueue = DispatchQueue(label: "SyncSession.Log", qos: .userInitiated)
 
     /**
      Creates a session.
@@ -238,7 +217,7 @@ open class SyncSession<Backend: SyncBackend>: @unchecked Sendable {
         }
     }
 
-    /// Makes one change to the session under the lock, publishes it, and makes sure the run loop is
+    /// Makes one change to the session under the lock, announces it, and makes sure the run loop is
     /// running if the change left work to do.
     ///
     /// `body` must not call back into the session's public methods.
@@ -260,17 +239,17 @@ open class SyncSession<Backend: SyncBackend>: @unchecked Sendable {
         }
 
         lockedState = change.state
+        lockedAnnouncedEventCount += change.events.count
 
         let events = change.events
-        let state = change.state
 
-        // Queued while the lock is held so that observers see changes in the order they were made.
-        outputQueue.async {
-            for event in events {
-                self.publish(event)
+        // Queued while the lock is held so that the log shows changes in the order they were made.
+        if !events.isEmpty {
+            logQueue.async {
+                for event in events {
+                    Log<Backend>.session.debug("\(event.logDescription)")
+                }
             }
-
-            self.stateSubject.send(state)
         }
 
         startRunLoopIfNeeded()
@@ -310,31 +289,6 @@ open class SyncSession<Backend: SyncBackend>: @unchecked Sendable {
         }
     }
 
-    /// Announces one event: logs it, sends it to `eventsPublisher`, and forwards it to whichever
-    /// of the other subjects reports that kind of event. Runs on the output queue.
-    private func publish(_ event: Event) {
-        Log<Backend>.session.debug("\(event.logDescription)")
-
-        eventsPublisher.send(event)
-
-        DispatchQueue.main.async {
-            switch event {
-            case let .workSuccess(.fetch(operation), .fetch(response)):
-                self.fetchWorkCompletedSubject.send((operation, response))
-            case let .workSuccess(.modify(operation), .modify(response)):
-                self.modifyWorkCompletedSubject.send((operation, response))
-            case let .halt(error):
-                self.haltedSubject.send(error)
-            case let .accountStatusChanged(status):
-                self.accountStatusSubject.send(status)
-            case .start:
-                self.haltedSubject.send(nil)
-            default:
-                break
-            }
-        }
-    }
-
     // MARK: Test support
 
     /// Whether the session has nothing under way: no run loop and no account status lookup. It stays
@@ -354,9 +308,12 @@ open class SyncSession<Backend: SyncBackend>: @unchecked Sendable {
         return observers.streamCount
     }
 
-    /// Returns once every change made so far has been handed to observers. Events for the subjects
-    /// that deliver on the main queue are by then queued there.
-    func flushOutput() {
-        outputQueue.sync {}
+    /// How many events the session has announced since it was made. Tests compare it with what a
+    /// stream has delivered.
+    var announcedEventCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+
+        return lockedAnnouncedEventCount
     }
 }
