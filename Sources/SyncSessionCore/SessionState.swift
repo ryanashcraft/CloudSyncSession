@@ -1,7 +1,7 @@
 import Foundation
 
 /// The state of a session.
-public struct SessionState<Backend: SyncBackend>: Sendable {
+public struct SessionState<Backend: SessionBackend>: Sendable {
     /// The various modes that the session can be operating in.
     public enum OperationMode: Hashable, Sendable {
         case modify
@@ -362,7 +362,7 @@ public struct SessionState<Backend: SyncBackend>: Sendable {
 }
 
 /// How one attempt at a piece of work ended, as far as the queues are concerned.
-enum WorkOutcome<Backend: SyncBackend> {
+enum WorkOutcome<Backend: SessionBackend> {
     /// The work finished and leaves its queue. A fetch with more to come puts the next page first in line.
     case succeeded(SessionWork<Backend>.Result)
 

@@ -1,7 +1,7 @@
 import Foundation
 
 /// One piece of work in a session's queues.
-public enum SessionWork<Backend: SyncBackend>: Identifiable, Sendable {
+public enum SessionWork<Backend: SessionBackend>: Identifiable, Sendable {
     public enum Result: Sendable {
         case modify(SessionModifyOperation<Backend>.Response)
         case fetch(SessionFetchOperation<Backend>.Response)
@@ -92,7 +92,7 @@ public enum SessionWork<Backend: SyncBackend>: Identifiable, Sendable {
     }
 }
 
-public struct SessionFetchOperation<Backend: SyncBackend>: Identifiable, Sendable {
+public struct SessionFetchOperation<Backend: SessionBackend>: Identifiable, Sendable {
     public struct Response: Sendable {
         public let changeToken: Backend.ChangeToken?
         public let changedRecords: [Backend.Record]
@@ -134,7 +134,7 @@ public struct SessionFetchOperation<Backend: SyncBackend>: Identifiable, Sendabl
     }
 }
 
-public struct SessionModifyOperation<Backend: SyncBackend>: Identifiable, Sendable {
+public struct SessionModifyOperation<Backend: SessionBackend>: Identifiable, Sendable {
     public struct Response: Sendable {
         public let savedRecords: [Backend.Record]
         public let deletedRecordIDs: [Backend.RecordID]
@@ -230,7 +230,7 @@ public struct SessionModifyOperation<Backend: SyncBackend>: Identifiable, Sendab
 }
 
 /// Work that puts one of the backend's setup steps in place.
-public struct SessionSetupOperation<Backend: SyncBackend>: Identifiable, Sendable {
+public struct SessionSetupOperation<Backend: SessionBackend>: Identifiable, Sendable {
     public let id = UUID()
     public let step: Backend.SetupStep
 

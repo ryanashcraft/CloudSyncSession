@@ -12,7 +12,7 @@ import Foundation
 /// about a failure.
 ///
 /// All mutable state is guarded by `lock`, which is what makes the type safe to share across threads.
-open class SyncSession<Backend: SyncBackend>: @unchecked Sendable {
+open class SyncSession<Backend: SessionBackend>: @unchecked Sendable {
     public typealias State = SessionState<Backend>
     public typealias Event = SessionEvent<Backend>
     public typealias Work = SessionWork<Backend>

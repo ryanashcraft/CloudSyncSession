@@ -9,7 +9,7 @@ public let maxRecommendedRecordsPerFetchOperation = 400
 
 /// CloudKit, as the session's backend: the types it trades in and what has to exist in the
 /// database before records can be synced.
-public enum CloudKitBackend: SyncBackend {
+public enum CloudKitBackend: SessionBackend {
     public typealias Record = CKRecord
     public typealias RecordID = CKRecord.ID
     public typealias ChangeToken = CKServerChangeToken
