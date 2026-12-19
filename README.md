@@ -325,11 +325,12 @@ Two suites describe the session purely from the outside, through `SessionHarness
 
 `AppFacingSurfaceTests` uses the library through `import CloudSyncSession` alone, the way an app does. It exists to stop building if a name an app depends on moves or changes shape.
 
-The remaining suites test the pieces on their own. The first three are in `Tests/SyncSessionCoreTests` and run against a small backend with nothing behind it, so they do not involve CloudKit at all:
+The remaining suites test the pieces on their own. The first four are in `Tests/SyncSessionCoreTests` and run against a small backend with nothing behind it, so they do not involve CloudKit at all:
 
 - `SessionStateTests`: which work is chosen next, how the queues change for each outcome, and the retry policy.
 - `SessionWorkTests`: how modify operations are split.
 - `SessionStreamsTests`, `SessionPerformTests` and `SessionPerformInterruptionTests`: the streams and `perform`.
+- `SessionStreamsStressTests`: the streams while several threads change the session and make and drop streams at once.
 - `CloudKitSupportTests`: helpers that sit between the session and CloudKit.
 - `SessionStateConcurrencyTests`: reading the state from several threads.
 

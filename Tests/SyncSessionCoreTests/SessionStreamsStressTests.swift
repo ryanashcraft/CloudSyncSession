@@ -79,6 +79,9 @@ final class SessionStreamsStressTests: XCTestCase {
 
         for (index, sequence) in sequences.enumerated() {
             XCTAssertEqual(sequence.count, announced, "Reader \(index) got \(sequence.count) of the \(announced) events announced")
+        }
+
+        for (index, sequence) in sequences.enumerated().dropFirst() {
             XCTAssertTrue(sequence == sequences[0], "Reader \(index) got the events in a different order from reader 0")
         }
     }
